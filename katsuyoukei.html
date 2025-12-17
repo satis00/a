@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>活用形の分別ゲーム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        body { font-family: 'Inter', sans-serif; padding: 1rem; background: #f4f7f9; }
+        .card { background: #ffffff; padding: 1.5rem; margin-top: 1rem; border-radius: 0.75rem; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        h1 { font-size: 1.8rem; font-weight: 700; color: #1f2937; }
+        .btn-primary { background: #10b981; color: white; padding: 0.6rem 1rem; border-radius: 0.5rem; transition: background-color 0.2s; cursor: pointer; border: none; font-weight: 600; }
+        .btn-primary:hover { background: #059669; }
+        .choices button { background: #e5e7eb; color: #374151; padding: 0.6rem 1rem; border-radius: 0.5rem; margin-right: 0.5rem; margin-top: 0.5rem; transition: background-color 0.2s; border: none; }
+        .choices button:hover { background: #d1d5db; }
+        #word { font-size: 2rem; font-weight: 700; color: #3b82f6; margin-bottom: 0.5rem; }
+        #wordHint { font-size: 1.25rem; color: #6b7280; margin-bottom: 1rem; }
+        #result { font-weight: bold; margin-top: 0.75rem; font-size: 1.1rem; }
+        /* ランキングの表示調整 */
+        ol li { margin-left: 0; list-style-type: none; color: #374151; padding: 0.2rem 0; border-bottom: 1px solid #eee; }
+        ol li:last-child { border-bottom: none; }
+    </style>
+</head>
+<body>
+
+<div class="max-w-xl mx-auto">
+    <h1 class="text-center">活用形の分別ゲーム</h1>
+    <p class="text-center text-gray-600 mt-2">表示される語の活用形を選んでください。</p>
+    
+    <div class="mt-4 flex flex-wrap justify-center space-x-3">
+        <button id="startTime30Btn" class="btn-primary" onclick="startGame('time30')">３０秒モード</button>
+        <button id="startTimeBtn" class="btn-primary" onclick="startGame('time60')">１分間モード</button>
+        <button id="startCountBtn" class="btn-primary" onclick="startGame('count')">30問モード</button>
+    </div>
+    <div class="text-center text-sm text-gray-500 mt-2">モードを選んでスタート</div>
+
+    <div class="card" id="game">
+        <div class="flex justify-between items-center mb-4 text-lg">
+            <div>正答数：<span id="score" class="font-bold text-green-600">0</span></div>
+            <div>回答数：<span id="total" class="font-bold">0</span></div>
+            <div id="progress" class="hidden">進捗：<span id="progressCount">0</span>/30</div>
+            <div id="timeBox" class="hidden font-bold text-red-500">残り時間：<span id="time">60</span>秒</div>
+        </div>
+        
+        <div id="word" class="text-center hidden">---</div>
+        <div id="wordHint" class="text-center hidden"></div>
+        
+        <div class="choices flex flex-wrap justify-center" id="choices"></div>
+        
+        <div id="result" class="text-center"></div>
+        <div id="explanation" class="mt-2 text-sm text-gray-500 text-center"></div>
+        
+        <!-- Gemini Feature 1: Detailed Explanation Button は削除 -->
+        
+        <div class="text-center mt-4">
+            <button id="nextBtn" class="btn-primary hidden" onclick="nextQuestion()">次の問題へ</button>
+        </div>
+    </div>
+
+    <div class="card" id="final" style="display:none;">
+        <h2 class="text-xl font-bold mb-3">結果</h2>
+        <!-- 回答数を追加 -->
+        <p class="text-lg">回答数：<span id="finalTotal" class="text-pink-600 font-bold"></span> 問</p>
+        <p class="text-lg">正答数：<span id="finalScore" class="text-green-600 font-bold"></span> 問</p>
+        <p class="text-lg">正答率：<span id="finalRate" class="text-blue-600 font-bold"></span>％</p>
+        <h3 class="text-lg font-bold mt-4 mb-2 border-b pb-1">これまでの成績 TOP3 (ローカル保存)</h3>
+        <ol id="ranking"></ol>
+        
+        <!-- Gemini Feature 2: Similar Verb Conjugation Button とその出力エリアは削除 -->
+
+        <button class="btn-primary mt-4" onclick="location.reload()">もう一度挑戦</button>
+    </div>
+</div>
+
+<script type="module">
+    // --- Game Logic ---
+    window.startGame = startGame;
+    window.nextQuestion = nextQuestion;
+    window.checkAnswer = checkAnswer;
+    window.finish = finish;
+    
+    const choicesList = ["未然形","連用形","終止形","連体形","仮定形","命令形"];
+
+    const data = [
+        // 五段活用（書く）
+        { word: "書かない", stem: "書", ending: "か", type: "未然形" },
+        { word: "書こう", stem: "書", ending: "こ", type: "未然形" },
+        { word: "書きます", stem: "書", ending: "き", type: "連用形" },
+        { word: "書いた", stem: "書", ending: "い", type: "連用形" },
+        { word: "書く。", stem: "書", ending: "く", type: "終止形" },
+        { word: "書くとき", stem: "書", ending: "く", type: "連体形" },
+        { word: "書けば", stem: "書", ending: "け", type: "仮定形" },
+        { word: "書け", stem: "書", ending: "け", type: "命令形" },
+
+        // 上一段活用（起きる）
+        { word: "起きない", stem: "起", ending: "き", type: "未然形" },
+        { word: "起きよう", stem: "起", ending: "き", type: "未然形" },
+        { word: "起きます", stem: "起", ending: "き", type: "連用形" },
+        { word: "起きた", stem: "起", ending: "き", type: "連用形" },
+        { word: "起きる。", stem: "起", ending: "きる", type: "終止形" },
+        { word: "起きる人", stem: "起", ending: "きる", type: "連体形" },
+        { word: "起きれば", stem: "起", ending: "きれ", type: "仮定形" },
+        { word: "起きろ", stem: "起", ending: "きろ", type: "命令形" },
+
+        // 下一段活用（食べる）
+        { word: "食べない", stem: "食", ending: "べ", type: "未然形" },
+        { word: "食べよう", stem: "食", ending: "べ", type: "未然形" },
+        { word: "食べます", stem: "食", ending: "べ", type: "連用形" },
+        { word: "食べた", stem: "食", ending: "べ", type: "連用形" },
+        { word: "食べる。", stem: "食", ending: "べる", type: "終止形" },
+        { word: "食べる物", stem: "食", ending: "べる", type: "連体形" },
+        { word: "食べれば", stem: "食", ending: "べれ", type: "仮定形" },
+        { word: "食べろ", stem: "食", ending: "べろ", type: "命令形" },
+
+        // サ行変格活用（する）
+        { word: "勉強しない", stem: "勉強", ending: "し", type: "未然形" },
+        { word: "勉強しよう", stem: "勉強", ending: "し", type: "未然形" },
+        { word: "勉強します", stem: "勉強", ending: "し", type: "連用形" },
+        { word: "勉強した", stem: "勉強", ending: "し", type: "連用形" },
+        { word: "勉強する。", stem: "勉強", ending: "する", type: "終止形" },
+        { word: "勉強する人", stem: "勉強", ending: "する", type: "連体形" },
+        { word: "勉強すれば", stem: "勉強", ending: "すれ", type: "仮定形" },
+        { word: "勉強しろ", stem: "勉強", ending: "しろ", type: "命令形" },
+
+        // カ行変格活用（来る）
+        { word: "来ない", stem: "", ending: "来", type: "未然形" },
+        { word: "来よう", stem: "", ending: "来", type: "未然形" },
+        { word: "来ます", stem: "", ending: "来", type: "連用形" },
+        { word: "来た", stem: "", ending: "来", type: "連用形" },
+        { word: "来る。", stem: "", ending: "来る", type: "終止形" },
+        { word: "来る人", stem: "", ending: "来る", type: "連体形" },
+        { word: "来れば", stem: "", ending: "来れ", type: "仮定形" },
+        { word: "来い", stem: "", ending: "来い", type: "命令形" }
+    ];
+
+    let current = null;
+    let lastIndex = null;
+    let lastType = null;
+    let answered = false;
+    let score = 0;
+    let total = 0;
+    let time = 60; // 60秒がデフォルト (time60モード)
+    let mode = 'time60'; // デフォルトモードを更新
+    let maxQuestions = 30;
+    let timerId = null;
+    let usedIndices = [];
+    
+    const LOCAL_STORAGE_KEY = "verbGameHighScores"; // ローカルストレージキーを定義
+
+    // 読み込んだローカルストレージデータが古い形式（数値）だった場合、新しいオブジェクト形式に変換する関数
+    function ensureObjectFormat(record) {
+        if (typeof record === 'number') {
+            // 以前の正答率のみのデータの場合、回答数と正答数は不明なため0として扱う
+            return { total: 0, score: 0, rate: record };
+        }
+        return record;
+    }
+
+    // ゲーム開始時にローカルストレージからランキングを読み込み、表示する関数
+    function loadAndDisplayRanking() {
+        let records = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || "[]");
+        
+        // データの形式を統一
+        records = records.map(ensureObjectFormat);
+        
+        // 正答率の降順でソート
+        records.sort((a, b) => b.rate - a.rate); 
+        const top3 = records.slice(0, 3);
+        
+        const ol = document.getElementById("ranking");
+        ol.innerHTML = "";
+        
+        if (top3.length === 0) {
+            const li = document.createElement("li");
+            li.textContent = "まだ記録がありません。";
+            ol.appendChild(li);
+            return;
+        }
+
+        top3.forEach((r, index) => {
+            const li = document.createElement("li");
+            // ランキングが見やすくなるように表示を調整
+            li.innerHTML = `
+                <span class="font-bold text-gray-700 mr-2">#${index + 1}:</span> 
+                <span class="text-blue-600 font-bold text-xl">${r.rate}％</span> 
+                <span class="text-sm text-gray-500 ml-2">(正答: ${r.score} / 回答: ${r.total} 問)</span>
+            `;
+            ol.appendChild(li);
+        });
+    }
+
+    // 初回ロード時にランキングを読み込む
+    loadAndDisplayRanking();
+
+    function startGame(selectedMode) {
+        mode = selectedMode;
+        usedIndices = [];
+        score = 0;
+        total = 0;
+        document.getElementById("score").textContent = 0;
+        document.getElementById("total").textContent = 0;
+        
+        // モードに合わせて時間または進捗を表示
+        const isTimeMode = mode === 'time60' || mode === 'time30';
+        document.getElementById("progress").classList.toggle("hidden", isTimeMode);
+        document.getElementById("timeBox").classList.toggle("hidden", !isTimeMode);
+        
+        // 30問モードの初期化
+        if (mode === 'count') {
+            document.getElementById("progressCount").textContent = 0;
+        }
+
+        // 時間モードの初期化
+        if (mode === 'time30') {
+            time = 30;
+        } else if (mode === 'time60') {
+            time = 60;
+        } else {
+            time = 0; // countモードでは時間表示をリセット
+        }
+        document.getElementById("time").textContent = time;
+
+        document.getElementById("startTimeBtn").classList.add("hidden");
+        document.getElementById("startTime30Btn").classList.add("hidden"); // 30秒ボタンも非表示
+        document.getElementById("startCountBtn").classList.add("hidden");
+        
+        document.getElementById("word").classList.remove("hidden");
+        document.getElementById("wordHint").classList.remove("hidden");
+        document.getElementById("explanation").textContent = "";
+        document.getElementById("game").style.display = "block";
+        document.getElementById("final").style.display = "none";
+
+        if (timerId) clearInterval(timerId);
+        
+        nextQuestion();
+
+        if (isTimeMode) {
+            timerId = setInterval(() => {
+                time--;
+                document.getElementById("time").textContent = time;
+                if (time <= 0) finish();
+            }, 1000);
+        }
+    }
+
+    function nextQuestion() {
+        if ((mode === 'time60' || mode === 'time30') && time <= 0) return;
+        if (mode === 'count' && total >= maxQuestions) return;
+        if (!answered && current) return;
+
+        answered = false;
+        document.getElementById("nextBtn").classList.add("hidden");
+        document.getElementById("result").textContent = "";
+        document.getElementById("explanation").textContent = "";
+
+        let index;
+        let candidate;
+        const isCountMode = mode === 'count';
+        
+        // countモードで出題済みの問題を再出題しないロジックを修正
+        const availableIndices = data.map((_, i) => i).filter(i => !usedIndices.includes(i));
+        
+        if (isCountMode && availableIndices.length === 0 && total < maxQuestions) {
+            // 30問モードだがデータが不足している場合、既出の問題からランダムに選ぶ
+            index = Math.floor(Math.random() * data.length);
+        } else if (isCountMode && availableIndices.length === 0) {
+            // 30問すべて出題済みの場合は終了
+            finish();
+            return;
+        } else if (isCountMode) {
+             // 未出の問題からランダムに選ぶ
+            const randomIndexInAvailable = Math.floor(Math.random() * availableIndices.length);
+            index = availableIndices[randomIndexInAvailable];
+        } else {
+            // timeモードは全問題からランダム
+            index = Math.floor(Math.random() * data.length);
+        }
+
+        do {
+            candidate = data[index];
+             // timeモードではランダムに選ぶが、連続しないように配慮
+             if(!isCountMode && (index === lastIndex || candidate.type === lastType)) {
+                 index = Math.floor(Math.random() * data.length);
+             } else {
+                 break; // countモードまたは条件を満たしたtimeモードの候補
+             }
+        } while (true);
+
+
+        current = candidate;
+        lastIndex = index;
+        lastType = candidate.type;
+        if (isCountMode && !usedIndices.includes(index)) { // 30問モードで未出題なら記録
+             usedIndices.push(index);
+        }
+
+
+        document.getElementById("word").textContent = current.word;
+
+        // 活用語尾を下線で表示するヒント
+        const hintDiv = document.getElementById("wordHint");
+        const stem = current.stem || "";
+        const ending = current.ending || "";
+        
+        let hintHtml = current.word;
+        if (stem && ending && current.word.includes(stem + ending)) {
+            // 語幹と活用語尾がある場合
+            const baseForm = stem + ending;
+            const stemIndex = current.word.indexOf(stem);
+            if (stemIndex !== -1) {
+                // 語幹に下線、活用語尾は太字（赤色）
+                hintHtml = current.word.replace(stem, `<span style="text-decoration: underline; text-decoration-thickness: 2px;">${stem}</span>`);
+                hintHtml = hintHtml.replace(ending, `<span style="color:#d97706; font-weight:bold;">${ending}</span>`);
+            }
+        } else if (ending) {
+            // 語幹がない場合 (カ変・サ変の一部など) 活用語尾に下線
+             hintHtml = current.word.replace(ending, `<span style="text-decoration: underline; text-decoration-thickness: 2px;">${ending}</span>`);
+        } else {
+            hintHtml = current.word; // fall back
+        }
+        
+        hintDiv.innerHTML = `【ヒント】${hintHtml}`;
+
+
+        const choicesDiv = document.getElementById("choices");
+        choicesDiv.innerHTML = "";
+        choicesList.forEach(c => {
+            const b = document.createElement("button");
+            b.textContent = c;
+            b.onclick = () => checkAnswer(c);
+            choicesDiv.appendChild(b);
+        });
+    }
+
+    function checkAnswer(sel) {
+        if (answered) return;
+        answered = true;
+        total++;
+        document.getElementById("total").textContent = total;
+        if (mode === 'count') document.getElementById("progressCount").textContent = total;
+
+        const res = document.getElementById("result");
+        const selectedButton = Array.from(document.getElementById("choices").children).find(b => b.textContent === sel);
+        const correctButton = Array.from(document.getElementById("choices").children).find(b => b.textContent === current.type);
+
+        // ボタンのスタイルを更新
+        if (selectedButton) selectedButton.style.backgroundColor = (sel === current.type) ? "#22c55e" : "#ef4444";
+        if (selectedButton) selectedButton.style.color = "white";
+
+        if (sel !== current.type && correctButton) {
+            correctButton.style.backgroundColor = "#22c55e";
+            correctButton.style.color = "white";
+        }
+        
+        // 正誤判定とスコア更新
+        if (sel === current.type) {
+            score++;
+            document.getElementById("score").textContent = score;
+            res.textContent = "正解！";
+            res.style.color = "#22c55e"; // green
+        } else {
+            res.textContent = `不正解（正解：${current.type}）`;
+            res.style.color = "#ef4444"; // red
+        }
+
+        // 解説の表示 (構造解析)
+        const full = current.word.replace(/[。、！]/g, ""); // 句読点を無視
+        const stem = current.stem || "なし";
+        const ending = current.ending || "";
+        
+        let suffix = "なし";
+        let baseFormIndex = full.indexOf(stem + ending);
+
+        if (baseFormIndex !== -1) {
+            suffix = full.slice(baseFormIndex + (stem + ending).length);
+            if (suffix === "") suffix = "なし";
+        } else if (full.startsWith(ending)) {
+            // 語幹なしの場合
+             suffix = full.slice(ending.length);
+             if (suffix === "") suffix = "なし";
+        }
+        
+        document.getElementById("explanation").innerHTML =
+            `構成: 語幹「${stem}」＋活用語尾「${ending || "なし"}」＋後続語「${suffix}」`;
+
+        document.getElementById("nextBtn").classList.remove("hidden");
+        
+
+        // 30問モードで終了条件チェック
+        if (mode === 'count' && total >= maxQuestions) {
+             document.getElementById("nextBtn").textContent = "結果を見る";
+        }
+    }
+
+    function finish() {
+        if (timerId) clearInterval(timerId);
+
+        // 最終的な結果を計算
+        const finalTotal = total; // 実際に回答した問題数
+        const finalScore = score;
+        const finalRate = finalTotal ? Math.round((finalScore / finalTotal) * 100) : 0;
+
+        document.getElementById("game").style.display = "none";
+        document.getElementById("final").style.display = "block";
+
+        // 最終結果の表示を更新
+        document.getElementById("finalTotal").textContent = finalTotal; 
+        document.getElementById("finalScore").textContent = finalScore;
+        document.getElementById("finalRate").textContent = finalRate;
+
+        // ローカルストレージにスコアを保存 (オブジェクトとして保存)
+        const newRecord = {
+            total: finalTotal,
+            score: finalScore,
+            rate: finalRate
+        };
+
+        let records = JSON.parse(localStorage.getItem(LOCAL_STORAGE_KEY) || "[]");
+        
+        // 既存のレコードが古い形式（数値）である可能性があるため、新しいオブジェクト形式に統一する
+        records = records.map(ensureObjectFormat);
+        
+        records.push(newRecord);
+        records.sort((a, b) => b.rate - a.rate); // 正答率の降順でソート
+        const top3 = records.slice(0, 3);
+        localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(top3));
+        
+        // ランキングを再表示
+        loadAndDisplayRanking();
+    }
+</script>
+</body>
+</html>
